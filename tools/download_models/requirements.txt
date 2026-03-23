@@ -1,0 +1,30 @@
+# ── Web server ────────────────────────────────────────────────────────────────
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+jinja2==3.1.6
+python-multipart==0.0.20
+
+# ── ONNX ──────────────────────────────────────────────────────────────────────
+onnx==1.17.0
+onnxsim==0.4.36
+onnxruntime==1.21.0
+
+# ── PyTorch (CPU — used only for export, not inference) ───────────────────────
+torch==2.2.2
+torchvision==0.17.2
+
+# ── Model-specific ────────────────────────────────────────────────────────────
+timm==0.9.16
+transformers==4.46.3
+huggingface_hub==0.27.1
+
+# ── ESRGAN ────────────────────────────────────────────────────────────────────
+realesrgan==0.3.0
+basicsr==1.4.2
+facexlib==0.3.0
+gfpgan==1.3.8
+
+# ── Utilities ─────────────────────────────────────────────────────────────────
+numpy==1.26.4
+opencv-python-headless==4.11.0.86
+requests==2.32.3

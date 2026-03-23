@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DPT Depth Visualizer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:      #0f1117;
+    --surface: #1a1d27;
+    --border:  #2a2d3e;
+    --accent:  #38bdf8;
+    --green:   #4ade80;
+    --yellow:  #facc15;
+    --red:     #f87171;
+    --text:    #e2e8f0;
+    --muted:   #64748b;
+    --radius:  8px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 700; }
+
+  .layout { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── LEFT PANEL ── */
+  .panel {
+    width: 270px;
+    flex-shrink: 0;
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .section-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 8px;
+  }
+
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+
+  input[type="text"] {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius); color: var(--text); padding: 8px 10px;
+    font-size: 13px; outline: none; transition: border-color .2s;
+  }
+  input[type="text"]:focus { border-color: var(--accent); }
+  input[type="text"]:disabled { opacity: .5; cursor: default; }
+
+  .input-wrap { position: relative; }
+  .input-wrap input { padding-right: 32px; }
+  .clear-btn {
+    display: none;
+    position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--muted); cursor: pointer;
+    padding: 2px; line-height: 1;
+  }
+  .clear-btn:hover { color: var(--red); }
+  .clear-btn.visible { display: block; }
+
+  button.run-btn {
+    width: 100%; padding: 9px; border-radius: var(--radius); border: none;
+    background: var(--accent); color: #fff; font-size: 14px; font-weight: 700;
+    cursor: pointer; transition: opacity .2s;
+  }
+  button.run-btn:hover { opacity: .85; }
+  button.run-btn:disabled { opacity: .4; cursor: default; }
+
+  .status { font-size: 12px; padding: 8px 10px; border-radius: var(--radius); display: none; }
+  .status.ok   { background: #14532d44; color: var(--green);  display: block; }
+  .status.err  { background: #7f1d1d44; color: var(--red);    display: block; }
+  .status.info { background: #0c375444; color: var(--accent); display: block; }
+
+  /* Colormaps */
+  .cmap-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .cmap-btn {
+    border: 2px solid transparent;
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+    background: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    transition: border-color .15s;
+  }
+  .cmap-btn.active { border-color: var(--accent); }
+  .cmap-bar { height: 16px; width: 100%; display: block; }
+  .cmap-name { font-size: 10px; text-align: center; padding: 3px 0; background: var(--surface); color: var(--muted); }
+  .cmap-btn.active .cmap-name { color: var(--accent); }
+
+  /* Stats */
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .stat-card { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; text-align: center; }
+  .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .stat-val   { font-size: 16px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  /* ── MODEL STATUS WIDGET ── */
+  .model-widget {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+  }
+  .model-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .model-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--red);
+    flex-shrink: 0;
+    transition: background .3s;
+  }
+  .model-dot.loaded   { background: var(--green); }
+  .model-dot.loading  { background: var(--yellow); animation: pulse .8s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: .4; } }
+
+  .model-btn {
+    padding: 5px 14px; border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: border-color .2s, opacity .2s;
+  }
+  .model-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .model-btn:disabled { opacity: .35; cursor: default; }
+
+  /* ── DRAG OVERLAY ── */
+  .drag-overlay {
+    display: none;
+    position: fixed; inset: 0; z-index: 100;
+    background: #0f111788;
+    border: 3px dashed var(--accent);
+    border-radius: var(--radius);
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    color: var(--accent);
+    font-size: 18px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .drag-overlay.active { display: flex; }
+
+  /* ── IMAGE AREA ── */
+  .img-area {
+    flex: 1;
+    overflow: hidden;
+    padding: 20px;
+    background: #090b10;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .img-card { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .card-label {
+    font-size: 11px; font-weight: 600; letter-spacing: .5px;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 6px;
+    flex-shrink: 0;
+  }
+  .card-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: #13161f;
+    border-radius: var(--radius);
+    border: 1px dashed var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 13px;
+    user-select: none;
+    pointer-events: none;
+  }
+  .placeholder svg { opacity: .3; }
+
+  .card-body img, .card-body canvas {
+    display: none;
+    position: absolute;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: calc(var(--radius) - 1px);
+  }
+  .card-body img.visible, .card-body canvas.visible { display: block; }
+  .card-body.has-content .placeholder { display: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DPT Depth Visualizer</h1>
+  <span class="badge">Intel DPT</span>
+  <div class="model-widget">
+    <select id="modelPreset" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:5px 8px;font-size:12px;outline:none;max-width:310px">
+      <option value="">Loading models…</option>
+    </select>
+    <div class="model-dot" id="modelDot"></div>
+    <button class="model-btn" id="modelBtn" disabled>—</button>
+    <span id="modelDeviceLabel" style="font-size:11px;font-weight:600;color:var(--muted)"></span>
+  </div>
+</header>
+
+<div class="drag-overlay" id="dragOverlay">
+  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+  </svg>
+  Drop image to estimate depth
+</div>
+
+<div class="layout">
+  <aside class="panel">
+
+    <div>
+      <p class="section-title">Input</p>
+      <label>Image path <span style="font-size:11px">(relative to /data)</span></label>
+      <div class="input-wrap">
+        <input type="text" id="imgPath" placeholder="tests/frame.jpg" autocomplete="off" />
+        <button class="clear-btn" id="clearBtn" title="Clear image">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <hr class="divider">
+
+    <div>
+      <p class="section-title">Colormap</p>
+      <div class="cmap-grid" id="cmapGrid"></div>
+    </div>
+
+    <button class="run-btn" id="runBtn" disabled>Estimate depth</button>
+
+    <div id="status" class="status"></div>
+
+    <div id="statsSection" style="display:none">
+      <p class="section-title">Depth stats</p>
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-label">Min</div><div class="stat-val" id="statMin">—</div></div>
+        <div class="stat-card"><div class="stat-label">Mean</div><div class="stat-val" id="statMean">—</div></div>
+        <div class="stat-card"><div class="stat-label">Max</div><div class="stat-val" id="statMax">—</div></div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- IMAGES — vertical stack -->
+  <div class="img-area">
+
+    <div class="img-card">
+      <div class="card-label">Original</div>
+      <div class="card-body" id="bodyOriginal">
+        <div class="placeholder">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+          <span>Enter a path, drag & drop or paste (Ctrl+V)</span>
+        </div>
+        <img id="imgOriginal" alt="original">
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="card-label">Depth map</div>
+      <div class="card-body" id="bodyDepth">
+        <div class="placeholder">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+          </svg>
+          <span>Run estimation to see depth</span>
+        </div>
+        <canvas id="canvasDepth"></canvas>
+        <canvas id="canvasGray" style="display:none"></canvas>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── Colormap definitions ──────────────────────────────────────────
+const CMAP_DEFS = {
+  Grayscale: [
+    {t:0,   r:0,   g:0,   b:0},
+    {t:1,   r:255, g:255, b:255},
+  ],
+  Inferno: [
+    {t:0,    r:0,   g:0,   b:4},
+    {t:0.13, r:27,  g:11,  b:65},
+    {t:0.25, r:74,  g:12,  b:107},
+    {t:0.38, r:120, g:28,  b:109},
+    {t:0.5,  r:166, g:54,  b:89},
+    {t:0.63, r:207, g:80,  b:57},
+    {t:0.75, r:237, g:121, b:19},
+    {t:0.88, r:251, g:173, b:24},
+    {t:1,    r:252, g:255, b:164},
+  ],
+  Viridis: [
+    {t:0,    r:68,  g:1,   b:84},
+    {t:0.13, r:71,  g:44,  b:122},
+    {t:0.25, r:59,  g:82,  b:139},
+    {t:0.38, r:44,  g:113, b:142},
+    {t:0.5,  r:33,  g:145, b:141},
+    {t:0.63, r:39,  g:173, b:129},
+    {t:0.75, r:92,  g:200, b:99},
+    {t:0.88, r:170, g:220, b:50},
+    {t:1,    r:253, g:231, b:37},
+  ],
+  Plasma: [
+    {t:0,    r:13,  g:8,   b:135},
+    {t:0.25, r:126, g:3,   b:168},
+    {t:0.5,  r:204, g:71,  b:120},
+    {t:0.75, r:248, g:149, b:64},
+    {t:1,    r:240, g:249, b:33},
+  ],
+  Jet: [
+    {t:0,     r:0,   g:0,   b:128},
+    {t:0.125, r:0,   g:0,   b:255},
+    {t:0.375, r:0,   g:255, b:255},
+    {t:0.625, r:255, g:255, b:0},
+    {t:0.875, r:255, g:0,   b:0},
+    {t:1,     r:128, g:0,   b:0},
+  ],
+  Hot: [
+    {t:0,    r:0,   g:0,   b:0},
+    {t:0.33, r:255, g:0,   b:0},
+    {t:0.67, r:255, g:255, b:0},
+    {t:1,    r:255, g:255, b:255},
+  ],
+  Cool: [
+    {t:0, r:0,   g:255, b:255},
+    {t:1, r:255, g:0,   b:255},
+  ],
+  Magma: [
+    {t:0,    r:0,   g:0,   b:4},
+    {t:0.13, r:28,  g:16,  b:68},
+    {t:0.25, r:79,  g:18,  b:123},
+    {t:0.38, r:129, g:37,  b:129},
+    {t:0.5,  r:181, g:54,  b:122},
+    {t:0.63, r:229, g:80,  b:100},
+    {t:0.75, r:251, g:135, b:97},
+    {t:0.88, r:254, g:195, b:149},
+    {t:1,    r:252, g:253, b:191},
+  ],
+};
+
+function buildLUT(stops) {
+  const lut = new Array(256);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    let lo = stops[0], hi = stops[stops.length - 1];
+    for (let j = 0; j < stops.length - 1; j++) {
+      if (t >= stops[j].t && t <= stops[j + 1].t) { lo = stops[j]; hi = stops[j + 1]; break; }
+    }
+    const f = lo.t === hi.t ? 0 : (t - lo.t) / (hi.t - lo.t);
+    lut[i] = [
+      Math.round(lo.r + f * (hi.r - lo.r)),
+      Math.round(lo.g + f * (hi.g - lo.g)),
+      Math.round(lo.b + f * (hi.b - lo.b)),
+    ];
+  }
+  return lut;
+}
+
+const LUTS = {};
+for (const [name, stops] of Object.entries(CMAP_DEFS)) LUTS[name] = buildLUT(stops);
+
+// ── Build colormap swatches ───────────────────────────────────────
+let currentCmap = 'Inferno';
+
+const grid = document.getElementById('cmapGrid');
+for (const name of Object.keys(CMAP_DEFS)) {
+  const btn = document.createElement('button');
+  btn.className = 'cmap-btn' + (name === currentCmap ? ' active' : '');
+  btn.dataset.cmap = name;
+
+  const bar = document.createElement('canvas');
+  bar.className = 'cmap-bar';
+  bar.width = 120; bar.height = 1;
+  const bctx = bar.getContext('2d');
+  const lut = LUTS[name];
+  for (let x = 0; x < 120; x++) {
+    const [r, g, b] = lut[Math.round(x / 119 * 255)];
+    bctx.fillStyle = `rgb(${r},${g},${b})`;
+    bctx.fillRect(x, 0, 1, 1);
+  }
+  bar.style.width = '100%';
+  bar.style.height = '16px';
+  bar.style.imageRendering = 'pixelated';
+
+  const label = document.createElement('div');
+  label.className = 'cmap-name';
+  label.textContent = name;
+
+  btn.appendChild(bar);
+  btn.appendChild(label);
+  btn.addEventListener('click', () => {
+    currentCmap = name;
+    document.querySelectorAll('.cmap-btn').forEach(b => b.classList.toggle('active', b === btn));
+    redrawDepth();
+  });
+  grid.appendChild(btn);
+}
+
+// ── State ─────────────────────────────────────────────────────────
+const imgOriginal  = document.getElementById('imgOriginal');
+const canvasDepth  = document.getElementById('canvasDepth');
+const canvasGray   = document.getElementById('canvasGray');
+const bodyOriginal = document.getElementById('bodyOriginal');
+const bodyDepth    = document.getElementById('bodyDepth');
+const runBtn       = document.getElementById('runBtn');
+const statusEl     = document.getElementById('status');
+const imgPathEl    = document.getElementById('imgPath');
+const clearBtn     = document.getElementById('clearBtn');
+let hasGrayData = false;
+let currentFile = null;
+
+function showClear(show) {
+  clearBtn.classList.toggle('visible', show);
+}
+
+function clearAll() {
+  currentFile = null;
+  imgPathEl.value = '';
+  imgPathEl.disabled = false;
+  showClear(false);
+  imgOriginal.src = '';
+  imgOriginal.classList.remove('visible');
+  bodyOriginal.classList.remove('has-content');
+  canvasDepth.classList.remove('visible');
+  bodyDepth.classList.remove('has-content');
+  hasGrayData = false;
+  runBtn.disabled = true;
+  document.getElementById('statsSection').style.display = 'none';
+  statusEl.className = 'status';
+}
+
+clearBtn.addEventListener('click', clearAll);
+
+// ── Load original on path input (debounced) ───────────────────────
+let debounceTimer = null;
+imgPathEl.addEventListener('input', () => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(loadOriginal, 450);
+});
+imgPathEl.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+
+function loadOriginal() {
+  const path = imgPathEl.value.trim();
+  if (!path) return;
+  const url = `/image?path=${encodeURIComponent(path)}&t=${Date.now()}`;
+  const tmp = new Image();
+  tmp.onload = () => {
+    imgOriginal.src = url;
+    imgOriginal.classList.add('visible');
+    bodyOriginal.classList.add('has-content');
+    showClear(true);
+    runBtn.disabled = false;
+  };
+  tmp.onerror = () => {
+    imgOriginal.classList.remove('visible');
+    bodyOriginal.classList.remove('has-content');
+  };
+  tmp.src = url;
+}
+
+// ── Redraw depth with current colormap ────────────────────────────
+function redrawDepth() {
+  if (!hasGrayData) return;
+
+  const gctx = canvasGray.getContext('2d');
+  const src  = gctx.getImageData(0, 0, canvasGray.width, canvasGray.height);
+  const lut  = LUTS[currentCmap];
+
+  canvasDepth.width  = canvasGray.width;
+  canvasDepth.height = canvasGray.height;
+  const dctx = canvasDepth.getContext('2d');
+  const dst  = dctx.createImageData(canvasDepth.width, canvasDepth.height);
+
+  for (let i = 0; i < src.data.length; i += 4) {
+    const v = src.data[i];
+    const [r, g, b] = lut[v];
+    dst.data[i]     = r;
+    dst.data[i + 1] = g;
+    dst.data[i + 2] = b;
+    dst.data[i + 3] = 255;
+  }
+  dctx.putImageData(dst, 0, 0);
+
+  canvasDepth.classList.add('visible');
+  bodyDepth.classList.add('has-content');
+}
+
+// ── Run ───────────────────────────────────────────────────────────
+runBtn.addEventListener('click', run);
+
+async function run() {
+  if (currentFile) { await runRaw(currentFile); return; }
+  const path = imgPathEl.value.trim();
+  if (!path) { showStatus('Enter an image path first.', 'err'); return; }
+
+  runBtn.disabled = true;
+  const wasLoaded = modelState === 'loaded';
+  if (!wasLoaded) {
+    applyModelState('loading');
+    showStatus('Preparing model…', 'info');
+    await ensureModelLoaded(msg => showStatus(msg, 'info'));
+  }
+  showStatus('Estimating depth…', 'info');
+  const t0 = performance.now();
+
+  try {
+    const res = await fetch('/depth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image_path: path, save_visualization: true }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail ?? res.statusText);
+    }
+    const data = await res.json();
+    const ms = Math.round(performance.now() - t0);
+
+    await loadGrayscale(`/output-image?path=${encodeURIComponent(data.depth_map_path)}&t=${Date.now()}`);
+    redrawDepth();
+
+    document.getElementById('statMin').textContent  = data.min_depth.toFixed(2);
+    document.getElementById('statMean').textContent = data.mean_depth.toFixed(2);
+    document.getElementById('statMax').textContent  = data.max_depth.toFixed(2);
+    document.getElementById('statsSection').style.display = 'block';
+
+    const fps = (1000 / ms).toFixed(1);
+    showStatus(`Done in ${ms} ms — ${fps} fps${wasLoaded ? '' : ' (with model load)'}`, 'ok');
+  } catch (e) {
+    showStatus(e.message, 'err');
+  } finally {
+    runBtn.disabled = false;
+    if (!wasLoaded) applyModelState('loaded');
+  }
+}
+
+function loadGrayscale(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      canvasGray.width  = img.naturalWidth;
+      canvasGray.height = img.naturalHeight;
+      canvasGray.getContext('2d').drawImage(img, 0, 0);
+      hasGrayData = true;
+      resolve();
+    };
+    img.onerror = () => reject(new Error('Failed to load grayscale depth map'));
+    img.src = url;
+  });
+}
+
+function showStatus(msg, type) {
+  statusEl.textContent = msg;
+  statusEl.className   = `status ${type}`;
+}
+
+// ── Model load / unload widget ─────────────────────────────────────
+const modelDot         = document.getElementById('modelDot');
+const modelBtn         = document.getElementById('modelBtn');
+const modelDeviceLabel = document.getElementById('modelDeviceLabel');
+let modelState  = 'unknown'; // unknown | unloaded | loading | loaded | unloading
+let isCpuMode   = false;
+
+function applyModelState(state) {
+  modelState = state;
+  modelDot.className = 'model-dot' + (state === 'loaded' ? ' loaded' : state === 'loading' || state === 'unloading' ? ' loading' : '');
+  const busy = state === 'loading' || state === 'unloading' || state === 'unknown';
+  modelBtn.disabled = busy;
+  modelBtn.textContent = state === 'loaded' ? 'Unload' : state === 'loading' ? 'Loading…' : state === 'unloading' ? 'Unloading…' : 'Load';
+}
+
+async function pollHealth() {
+  try {
+    const res  = await fetch('/health');
+    const data = await res.json();
+    isCpuMode = data.configured_device === 'cpu';
+    modelDeviceLabel.textContent = isCpuMode ? 'CPU' : 'GPU';
+    if (modelState !== 'loading' && modelState !== 'unloading') {
+      applyModelState(data.model_loaded ? 'loaded' : 'unloaded');
+    }
+  } catch (_) { /* service unreachable, keep current state */ }
+}
+
+modelBtn.addEventListener('click', async () => {
+  if (modelState === 'loaded') {
+    applyModelState('unloading');
+    await fetch('/model/unload', { method: 'POST' });
+    applyModelState('unloaded');
+  } else if (modelState === 'unloaded') {
+    applyModelState('loading');
+    const meta = selectedModelMeta();
+    const body = meta ? { onnx_path: meta.name, model_id: meta.model_id } : {};
+    await fetch('/model/load', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    applyModelState('loaded');
+  }
+});
+
+// ── Load available models from /models ────────────────────────────
+const modelPreset = document.getElementById('modelPreset');
+let modelsMeta = []; // [{name, model_id}, ...]
+
+async function loadModels() {
+  try {
+    const res = await fetch('/models');
+    modelsMeta = await res.json();
+    modelPreset.innerHTML = '';
+    if (modelsMeta.length === 0) {
+      modelPreset.innerHTML = '<option value="">— no models found —</option>';
+      return;
+    }
+    for (const m of modelsMeta) {
+      const opt = document.createElement('option');
+      opt.value = m.name;
+      const size = m.size_mb != null ? ` · ${m.size_mb} MB` : '';
+      opt.textContent = (m.model_id ?? m.name) + size;
+      modelPreset.appendChild(opt);
+    }
+    modelPreset.selectedIndex = 0;
+  } catch (_) {
+    modelPreset.innerHTML = '<option value="">— failed to load —</option>';
+  }
+}
+
+modelPreset.addEventListener('change', async () => {
+  if (modelState !== 'loaded') return;
+  applyModelState('unloading');
+  await fetch('/model/unload', { method: 'POST' });
+  applyModelState('unloaded');
+});
+
+function selectedModelMeta() {
+  const name = modelPreset.value;
+  return modelsMeta.find(m => m.name === name) ?? null;
+}
+
+async function ensureModelLoaded(log) {
+  const meta = selectedModelMeta();
+  if (!meta) return;
+  const health = await fetch('/health').then(r => r.json()).catch(() => null);
+  if (health && health.onnx_name === meta.name) return; // already loaded
+  log('Loading model ' + meta.name + '…');
+  const body = { onnx_path: meta.name };
+  if (meta.model_id) body.model_id = meta.model_id;
+  await fetch('/model/load', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+loadModels();
+pollHealth();
+setInterval(pollHealth, 4000);
+
+
+// ── Drag & drop + clipboard paste ─────────────────────────────────
+const dragOverlay = document.getElementById('dragOverlay');
+let dragCounter = 0;
+
+document.addEventListener('dragenter', e => {
+  if ([...e.dataTransfer.items].some(i => i.kind === 'file')) {
+    dragCounter++;
+    dragOverlay.classList.add('active');
+  }
+});
+document.addEventListener('dragleave', () => {
+  if (--dragCounter <= 0) { dragCounter = 0; dragOverlay.classList.remove('active'); }
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  dragCounter = 0;
+  dragOverlay.classList.remove('active');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) handleFile(file, 'drop');
+});
+
+document.addEventListener('paste', e => {
+  const item = [...e.clipboardData.items].find(i => i.type.startsWith('image/'));
+  if (item) handleFile(item.getAsFile(), 'clipboard');
+});
+
+function handleFile(file, source) {
+  imgPathEl.value = source === 'clipboard' ? 'from clipboard' : 'from drag & drop';
+  currentFile = file;
+  imgPathEl.disabled = true;
+  showClear(true);
+  runBtn.disabled = false;
+  imgOriginal.src = URL.createObjectURL(file);
+  imgOriginal.classList.add('visible');
+  bodyOriginal.classList.add('has-content');
+}
+
+async function runRaw(file) {
+  runBtn.disabled = true;
+  const wasLoaded = modelState === 'loaded';
+  if (!wasLoaded) {
+    applyModelState('loading');
+    showStatus('Preparing model…', 'info');
+    await ensureModelLoaded(msg => showStatus(msg, 'info'));
+  }
+  document.getElementById('modelNote').style.display = 'none';
+  showStatus('Estimating depth…', 'info');
+  const t0 = performance.now();
+
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch('/depth/raw', { method: 'POST', body: form });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail ?? res.statusText);
+    }
+    const data = await res.json();
+    const ms = Math.round(performance.now() - t0);
+
+    await loadGrayscale(`/output-image?path=${encodeURIComponent(data.depth_map_path)}&t=${Date.now()}`);
+    redrawDepth();
+
+    document.getElementById('statMin').textContent  = data.min_depth.toFixed(2);
+    document.getElementById('statMean').textContent = data.mean_depth.toFixed(2);
+    document.getElementById('statMax').textContent  = data.max_depth.toFixed(2);
+    document.getElementById('statsSection').style.display = 'block';
+
+    const fps = (1000 / ms).toFixed(1);
+    showStatus(`Done in ${ms} ms — ${fps} fps`, 'ok');
+    document.getElementById('modelNote').style.display = wasLoaded ? 'none' : 'block';
+  } catch (e) {
+    showStatus(e.message, 'err');
+  } finally {
+    runBtn.disabled = false;
+    if (!wasLoaded) applyModelState('loaded');
+  }
+}
+</script>
+</body>
+</html>

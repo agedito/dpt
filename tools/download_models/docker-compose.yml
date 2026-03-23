@@ -1,0 +1,22 @@
+services:
+  pt2onnx:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pt2onnx:latest
+    container_name: pt2onnx
+    ports:
+      - "8099:8099"
+    volumes:
+      - ${MODELS_DIR:-./models}:/models
+      - ./server:/app/server
+      - ./converters:/app/converters
+    environment:
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8099/')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s

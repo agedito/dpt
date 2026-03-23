@@ -1,0 +1,32 @@
+services:
+  dpt:
+    build:
+      context: .
+    container_name: dpt-service
+    restart: unless-stopped
+    ports:
+      - "8023:8000"
+    volumes:
+      - ./models:/models
+      - ./data:/data:ro
+      - ./output:/output
+      - hf_cache:/root/.cache/huggingface
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
+    environment:
+      - TRANSFORMERS_VERBOSITY=error
+      - ORT_LOGGING_LEVEL=3
+      - MODEL_ID=Intel/dpt-large
+      - ONNX_PATH=/models/dpt_large.onnx
+      - DEVICE=auto
+      - DATA_DIR=/data
+      - OUTPUT_DIR=/output
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  hf_cache:

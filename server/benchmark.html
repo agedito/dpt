@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DPT Benchmark</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.7/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:      #0f1117;
+    --surface: #1a1d27;
+    --border:  #2a2d3e;
+    --accent:  #38bdf8;
+    --green:   #4ade80;
+    --yellow:  #facc15;
+    --orange:  #fb923c;
+    --red:     #f87171;
+    --text:    #e2e8f0;
+    --muted:   #64748b;
+    --radius:  8px;
+  }
+
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px;
+    display: flex; flex-direction: column;
+    height: 100vh; overflow: hidden;
+  }
+
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface); flex-shrink: 0;
+  }
+  header h1 { font-size: 15px; font-weight: 600; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 700; }
+
+  .run-btn {
+    margin-left: auto; padding: 6px 18px;
+    border-radius: var(--radius); border: none;
+    background: var(--accent); color: #fff;
+    font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: opacity .2s;
+  }
+  .run-btn:hover:not(:disabled) { opacity: .85; }
+  .run-btn:disabled { opacity: .4; cursor: default; }
+
+  /* ── 3-column layout ── */
+  .layout { display: flex; flex: 1; overflow: hidden; }
+
+  /* LEFT panel */
+  .panel {
+    width: 210px; flex-shrink: 0;
+    border-right: 1px solid var(--border);
+    overflow-y: auto; padding: 14px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+
+  .section-title {
+    font-size: 10px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 6px;
+  }
+
+  .check-row {
+    display: flex; align-items: center; gap: 7px;
+    padding: 3px 0; font-size: 12px; cursor: pointer;
+  }
+  .check-row input { accent-color: var(--accent); cursor: pointer; }
+  .ep-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .setting-item label { font-size: 10px; color: var(--muted); display: block; margin-bottom: 3px; }
+  .setting-item input[type="number"] {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius); color: var(--text);
+    padding: 4px 7px; font-size: 12px; outline: none;
+  }
+  .setting-item input:focus { border-color: var(--accent); }
+
+  /* collapsible log */
+  details.log-details summary {
+    font-size: 10px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--muted);
+    cursor: pointer; user-select: none; list-style: none;
+    display: flex; align-items: center; gap: 6px;
+  }
+  details.log-details summary::before {
+    content: '▶'; font-size: 8px; transition: transform .15s;
+  }
+  details.log-details[open] summary::before { transform: rotate(90deg); }
+  .log-box {
+    margin-top: 8px;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 8px;
+    font-size: 10px; font-family: monospace; color: var(--muted);
+    overflow-y: auto; max-height: 180px; white-space: pre-wrap;
+  }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  /* CENTRE — charts */
+  .charts-col {
+    flex: 1; overflow-y: auto; padding: 14px;
+    display: flex; flex-direction: column; gap: 12px;
+    border-right: 1px solid var(--border);
+  }
+
+  .progress-wrap {
+    display: none; flex: 1; gap: 10px; align-items: center; margin: 0 16px;
+  }
+  .progress-wrap.visible { display: flex; }
+  .progress-track {
+    flex: 1; height: 5px;
+    background: var(--border); border-radius: 99px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; background: var(--accent);
+    border-radius: 99px; transition: width .4s; width: 0%;
+  }
+  .progress-label { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  .chart-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px 14px;
+  }
+  .chart-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .chart-title {
+    font-size: 10px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .reset-zoom {
+    font-size: 10px; color: var(--muted); background: none;
+    border: 1px solid var(--border); border-radius: 4px;
+    padding: 2px 7px; cursor: pointer; transition: color .2s, border-color .2s;
+  }
+  .reset-zoom:hover { color: var(--accent); border-color: var(--accent); }
+  .chart-card canvas { max-height: 190px; }
+
+  /* RIGHT — ranking */
+  .ranking-col {
+    width: 448px; flex-shrink: 0;
+    overflow-y: auto; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+
+  .tab-bar {
+    display: flex; gap: 4px; flex-wrap: wrap;
+  }
+  .tab-btn {
+    padding: 4px 9px; border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: none; color: var(--muted);
+    font-size: 11px; font-weight: 600; cursor: pointer;
+    transition: color .15s, border-color .15s, background .15s;
+  }
+  .tab-btn.active {
+    background: var(--accent); border-color: var(--accent);
+    color: #fff;
+  }
+
+  .rank-list { display: flex; flex-direction: column; gap: 6px; }
+
+  .rank-item {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 8px 10px;
+  }
+  .rank-num {
+    font-size: 12px; font-weight: 700; min-width: 20px;
+    text-align: center; color: var(--muted);
+  }
+  .rank-item.rank-1 .rank-num { color: var(--yellow); }
+  .rank-item.rank-2 .rank-num { color: #94a3b8; }
+  .rank-item.rank-3 .rank-num { color: var(--orange); }
+
+  .rank-name { flex: 1; font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank-val  { font-size: 11px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  .rank-fps  { font-size: 10px; color: var(--muted); font-weight: 400; }
+
+  .run-btn.cancel { background: var(--red); }
+
+  .rank-empty { font-size: 12px; color: var(--muted); text-align: center; padding: 24px 0; }
+
+  .rank-divider {
+    display: flex; align-items: center; gap: 8px;
+    color: var(--muted); font-size: 10px; padding: 2px 0;
+  }
+  .rank-divider::before, .rank-divider::after {
+    content: ''; flex: 1; border-top: 1px dashed var(--border);
+  }
+
+  /* Right panel top-level tabs */
+  .right-tab-bar { display: flex; gap: 4px; }
+  .right-tab-btn {
+    padding: 4px 12px; border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: none; color: var(--muted);
+    font-size: 11px; font-weight: 600; cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .right-tab-btn.active { border-color: var(--accent); color: var(--accent); }
+
+  .right-panel { display: flex; flex-direction: column; gap: 10px; }
+
+  /* Model detail */
+  .model-detail-select {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: var(--radius); color: var(--text);
+    padding: 6px 8px; font-size: 12px; outline: none;
+  }
+  .model-detail-select:focus { border-color: var(--accent); }
+
+  .ep-stat-list { display: flex; flex-direction: column; gap: 5px; }
+  .ep-stat-item {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 7px 10px;
+  }
+  .ep-stat-label { font-size: 11px; flex: 1; }
+  .ep-stat-val   { font-size: 11px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ep-stat-rank  { font-size: 12px; font-weight: 700; min-width: 44px; text-align: right; }
+
+  .depth-preview-section { display: none; }
+  .get-img-btn {
+    display: none; align-self: flex-start; padding: 5px 14px;
+    border-radius: var(--radius); border: 1px solid var(--border);
+    background: none; color: var(--accent);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  .get-img-btn:hover:not(:disabled) { background: #38bdf811; border-color: var(--accent); }
+  .get-img-btn:disabled { opacity: .4; cursor: default; }
+  .depth-preview-img { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); display: block; }
+
+  /* Quality tab two-column layout */
+  #chartPanelQuality { flex: 1; min-height: 0; }
+  .quality-split { display: flex; gap: 12px; height: 100%; overflow: hidden; }
+  .quality-charts-col {
+    flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow: hidden;
+  }
+  .quality-charts-col .chart-card {
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+  }
+  .quality-charts-col .chart-card canvas { flex: 1; min-height: 0; }
+
+  .quality-images-col { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow: hidden; }
+  .quality-ref-section { flex-shrink: 0; }
+  .quality-ref-grid { display: flex; gap: 8px; }
+  .quality-ref-item { flex: 1; min-width: 0; }
+  .quality-img-label-row { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+  .quality-img-label { font-size: 10px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  .refresh-img-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; padding: 0; line-height: 1; transition: color .15s, transform .2s; }
+  .refresh-img-btn:hover { color: var(--accent); transform: rotate(90deg); }
+
+  .model-imgs-scroll {
+    flex: 1; min-height: 0;
+    overflow-y: scroll; scrollbar-width: none;
+    display: flex; flex-direction: column; gap: 10px;
+    cursor: grab;
+  }
+  .model-imgs-scroll::-webkit-scrollbar { display: none; }
+  .model-imgs-scroll.grabbing { cursor: grabbing; user-select: none; }
+  .quality-model-img { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); flex-shrink: 0; }
+  .quality-model-name { font-size: 11px; font-weight: 600; color: var(--accent); }
+
+  /* Quality images — pre-rotated server-side, displayed as plain responsive images */
+  .quality-img {
+    display: block; width: 100%; height: auto;
+    border-radius: 4px; border: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>DPT Benchmark</h1>
+  <span class="badge">Intel DPT</span>
+  <div class="progress-wrap" id="progressWrap">
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <span class="progress-label" id="progressLabel"></span>
+  </div>
+  <button class="run-btn" id="runBtn">Run</button>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT: config panel -->
+  <aside class="panel">
+    <div>
+      <p class="section-title">Models</p>
+      <div id="modelList"><span style="color:var(--muted);font-size:12px">Loading…</span></div>
+    </div>
+    <hr class="divider">
+    <div>
+      <p class="section-title">Endpoints</p>
+      <label class="check-row"><input type="checkbox" data-ep="single"  checked><span class="ep-dot" style="background:#38bdf8"></span>Single</label>
+      <label class="check-row"><input type="checkbox" data-ep="batch-2" checked><span class="ep-dot" style="background:#4ade80"></span>Batch × 2</label>
+      <label class="check-row"><input type="checkbox" data-ep="batch-4" checked><span class="ep-dot" style="background:#facc15"></span>Batch × 4</label>
+      <label class="check-row"><input type="checkbox" data-ep="batch-8" checked><span class="ep-dot" style="background:#fb923c"></span>Batch × 8</label>
+    </div>
+    <hr class="divider">
+    <div>
+      <p class="section-title">Speed</p>
+      <div class="settings-grid">
+        <div class="setting-item"><label>Runs</label><input type="number" id="runs" value="10" min="1" max="100"></div>
+        <div class="setting-item"><label>Warmup</label><input type="number" id="warmup" value="2" min="0" max="20"></div>
+      </div>
+    </div>
+    <hr class="divider">
+    <div>
+      <p class="section-title">Quality — NYU Depth v2</p>
+      <div class="setting-item" style="margin-bottom:6px">
+        <label>NYU dir</label>
+        <input type="text" id="nyuDir" value="/data/nyu_test"
+          style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:4px 7px;font-size:11px;outline:none">
+      </div>
+      <div class="settings-grid">
+        <div class="setting-item"><label>Images</label><input type="number" id="qualityLimit" value="10" min="1" max="654"></div>
+      </div>
+    </div>
+    <hr class="divider">
+    <details class="log-details">
+      <summary>Log</summary>
+      <div class="log-box" id="logBox"></div>
+    </details>
+  </aside>
+
+  <!-- CENTRE: charts -->
+  <div class="charts-col">
+
+    <div class="tab-bar" id="chartTabBar">
+      <button class="tab-btn active" data-ctab="load">Model</button>
+      <button class="tab-btn"        data-ctab="speed">Speed</button>
+      <button class="tab-btn"        data-ctab="quality">Quality</button>
+    </div>
+
+    <!-- Model tab -->
+    <div id="chartPanelLoad">
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Model size (MB) — lower is better</span>
+          <button class="reset-zoom" onclick="charts.size.resetZoom()">reset zoom</button>
+        </div>
+        <canvas id="chartSize"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Model load time (s) — lower is better</span>
+          <button class="reset-zoom" onclick="charts.load.resetZoom()">reset zoom</button>
+        </div>
+        <canvas id="chartLoad"></canvas>
+      </div>
+    </div>
+
+    <!-- Speed tab -->
+    <div id="chartPanelSpeed" style="display:none">
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Inference — ms per image — lower is better</span>
+          <button class="reset-zoom" onclick="charts.ms.resetZoom()">reset zoom</button>
+        </div>
+        <canvas id="chartMs"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">Throughput — fps — higher is better</span>
+          <button class="reset-zoom" onclick="charts.fps.resetZoom()">reset zoom</button>
+        </div>
+        <canvas id="chartFps"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-header">
+          <span class="chart-title">2 min video @ 30 fps — processing time (s) — lower is better</span>
+          <button class="reset-zoom" onclick="charts.video.resetZoom()">reset zoom</button>
+        </div>
+        <canvas id="chartVideo"></canvas>
+      </div>
+    </div>
+
+    <!-- Quality tab -->
+    <div id="chartPanelQuality" class="quality-split" style="display:none">
+
+      <!-- left: charts -->
+      <div class="quality-charts-col">
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">AbsRel — lower is better</span>
+            <button class="reset-zoom" onclick="charts.absrel.resetZoom()">reset zoom</button>
+          </div>
+          <canvas id="chartAbsrel"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">RMSE — lower is better (metres)</span>
+            <button class="reset-zoom" onclick="charts.rmse.resetZoom()">reset zoom</button>
+          </div>
+          <canvas id="chartRmse"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">δ &lt; 1.25 — higher is better</span>
+            <button class="reset-zoom" onclick="charts.delta.resetZoom()">reset zoom</button>
+          </div>
+          <canvas id="chartDelta"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">δ &lt; 1.5625 — higher is better</span>
+            <button class="reset-zoom" onclick="charts.delta2.resetZoom()">reset zoom</button>
+          </div>
+          <canvas id="chartDelta2"></canvas>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">δ &lt; 1.953 — higher is better</span>
+            <button class="reset-zoom" onclick="charts.delta3.resetZoom()">reset zoom</button>
+          </div>
+          <canvas id="chartDelta3"></canvas>
+        </div>
+      </div>
+
+      <!-- right: image comparison -->
+      <div class="quality-images-col">
+
+        <!-- Reference images — always visible -->
+        <div class="quality-ref-section">
+          <div class="quality-ref-grid">
+            <div class="quality-ref-item">
+              <div class="quality-img-label-row">
+                <span class="quality-img-label">Test image</span>
+                <button class="refresh-img-btn" id="refreshTestImg" title="Random image">↻</button>
+              </div>
+              <img class="quality-img" id="testImg" alt="test image">
+            </div>
+            <div class="quality-ref-item">
+              <div class="quality-img-label-row">
+                <span class="quality-img-label">Ground truth</span>
+              </div>
+              <img class="quality-img" id="gtImg" alt="ground truth depth">
+            </div>
+          </div>
+        </div>
+
+        <!-- Model depth outputs — scrollable (drag + wheel, no bar) -->
+        <div class="model-imgs-scroll" id="modelImgsScroll">
+          <div class="rank-empty" style="padding:12px 0;font-size:11px">Run benchmark to see model depth outputs</div>
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- RIGHT: ranking + model detail -->
+  <div class="ranking-col">
+    <div class="right-tab-bar">
+      <button class="right-tab-btn active" data-rtab="speed">Speed</button>
+      <button class="right-tab-btn"        data-rtab="quality">Quality</button>
+      <button class="right-tab-btn"        data-rtab="model">Model</button>
+    </div>
+
+    <div id="panelSpeedRanking" class="right-panel">
+      <div class="tab-bar" id="tabBar"></div>
+      <div class="rank-list" id="rankList">
+        <div class="rank-empty">Run benchmark to see ranking</div>
+      </div>
+    </div>
+
+    <div id="panelQualityRanking" class="right-panel" style="display:none">
+      <div class="tab-bar" id="qualityRankTabBar"></div>
+      <div class="rank-list" id="qualityRankList">
+        <div class="rank-empty">Run benchmark to see quality ranking</div>
+      </div>
+    </div>
+
+    <div id="panelModel" class="right-panel" style="display:none">
+      <select id="modelDetailSelect" class="model-detail-select">
+        <option value="">— run benchmark first —</option>
+      </select>
+      <div id="modelDetailContent">
+        <div class="rank-empty">Run benchmark first, then select a model</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Endpoint definitions ───────────────────────────────────────────────────────
+const EP_DEFS = [
+  { key: 'single',  label: 'Single',   color: '#38bdf8', batchSize: 1, isBatch: false },
+  { key: 'batch-2', label: 'Batch ×2', color: '#4ade80', batchSize: 2, isBatch: true  },
+  { key: 'batch-4', label: 'Batch ×4', color: '#facc15', batchSize: 4, isBatch: true  },
+  { key: 'batch-8', label: 'Batch ×8', color: '#fb923c', batchSize: 8, isBatch: true  },
+];
+
+const RANK_TABS = [
+  { key: 'size',    label: 'Size',    metric: (r, m) => m.size_mb,         fmt: v => `${v.toFixed(1)} MB`,     showFps: false, asc: true },
+  { key: 'load',    label: 'Load',    metric: (r) => r.load_s,             fmt: v => `${v.toFixed(1)}s`,       showFps: false, asc: true },
+  { key: 'single',  label: 'Single',  metric: (r) => r.single?.mean_ms,    fmt: v => `${v.toFixed(1)}ms`,      showFps: true,  asc: true },
+  { key: 'batch-2', label: 'Batch×2', metric: (r) => r['batch-2']?.mean_ms,fmt: v => `${v.toFixed(1)}ms/img`,  showFps: true,  asc: true },
+  { key: 'batch-4', label: 'Batch×4', metric: (r) => r['batch-4']?.mean_ms,fmt: v => `${v.toFixed(1)}ms/img`,  showFps: true,  asc: true },
+  { key: 'batch-8', label: 'Batch×8', metric: (r) => r['batch-8']?.mean_ms,fmt: v => `${v.toFixed(1)}ms/img`,  showFps: true,  asc: true },
+];
+
+const QUALITY_RANK_TABS = [
+  { key: 'abs_rel', label: 'AbsRel ↓',   fmt: v => v.toFixed(4), asc: true  },
+  { key: 'rmse',    label: 'RMSE ↓',     fmt: v => v.toFixed(4), asc: true  },
+  { key: 'delta_1', label: 'δ<1.25 ↑',  fmt: v => v.toFixed(4), asc: false },
+  { key: 'delta_2', label: 'δ<1.56 ↑',  fmt: v => v.toFixed(4), asc: false },
+  { key: 'delta_3', label: 'δ<1.95 ↑',  fmt: v => v.toFixed(4), asc: false },
+];
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let modelsMeta  = [];
+let results     = {};   // { onnxName: { load_s, single: {mean_ms, fps}, ... } }
+let dummyBlob   = null;
+let charts      = {};
+let running         = false;
+let cancelRequested = false;
+let activeTab          = 'load';
+let activeRightTab     = 'speed';
+let activeQualityTab   = 'abs_rel';
+let qualityResults     = {};   // { onnxName: { abs_rel, rmse, delta_1, ... } }
+let nyuSampleIdx       = Math.floor(Math.random() * 654);
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+(async () => {
+  dummyBlob = await generateDummyJpeg();
+  try { modelsMeta = await fetch('/models').then(r => r.json()); } catch (_) { modelsMeta = []; }
+  renderModelList();
+  initCharts();
+  renderTabBar();
+  renderQualityTabBar();
+  updateRefImages();
+  initModelScroll();
+})();
+
+function nyuImgUrl(subpath) {
+  const nyuDir = document.getElementById('nyuDir').value.trim();
+  if (!nyuDir) return null;
+  return `/data-file?path=${encodeURIComponent(nyuDir + subpath)}&rotate=true`;
+}
+
+function updateRefImages() {
+  const stem = String(nyuSampleIdx).padStart(4, '0');
+  const rgbUrl = nyuImgUrl(`/rgb/${stem}.png`);
+  const gtUrl  = nyuImgUrl(`/depth_png/${stem}.png`);
+  if (rgbUrl) document.getElementById('testImg').src = rgbUrl;
+  if (gtUrl)  document.getElementById('gtImg').src  = gtUrl;
+}
+
+document.getElementById('refreshTestImg').addEventListener('click', () => {
+  nyuSampleIdx = Math.floor(Math.random() * 654);
+  updateRefImages();
+});
+
+document.getElementById('nyuDir').addEventListener('change', updateRefImages);
+
+function initModelScroll() {
+  const el = document.getElementById('modelImgsScroll');
+  let dragging = false, startY = 0, startTop = 0;
+  el.addEventListener('mousedown', e => {
+    dragging = true; startY = e.clientY; startTop = el.scrollTop;
+    el.classList.add('grabbing'); e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    el.scrollTop = startTop - (e.clientY - startY);
+  });
+  document.addEventListener('mouseup', () => { dragging = false; el.classList.remove('grabbing'); });
+  el.addEventListener('wheel', e => { el.scrollTop += e.deltaY; e.preventDefault(); }, { passive: false });
+}
+
+function generateDummyJpeg(w = 640, h = 480) {
+  return new Promise(resolve => {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#2a2d3e'); g.addColorStop(1, '#64748b');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    cv.toBlob(resolve, 'image/jpeg', 0.9);
+  });
+}
+
+function shortName(m) {
+  return (m.model_id ?? m.name).replace('Intel/', '');
+}
+
+// ── Model list ────────────────────────────────────────────────────────────────
+function renderModelList() {
+  const el = document.getElementById('modelList');
+  if (!modelsMeta.length) {
+    el.innerHTML = '<span style="color:var(--muted);font-size:12px">No models found</span>';
+    return;
+  }
+  el.innerHTML = modelsMeta.map(m => `
+    <label class="check-row">
+      <input type="checkbox" data-model="${m.name}" checked>
+      <span style="font-size:11px">${shortName(m)}</span>
+    </label>`).join('');
+}
+
+// ── Charts ────────────────────────────────────────────────────────────────────
+const ZOOM_CFG = {
+  zoom:  { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'y' },
+  pan:   { enabled: true, mode: 'y' },
+};
+
+const BASE_SCALES = {
+  x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2335' } },
+  y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2335' }, beginAtZero: true },
+};
+
+const LEGEND_CFG = { labels: { color: '#94a3b8', font: { size: 11 }, boxWidth: 12, padding: 10 } };
+
+function refLine(y, label, color = '#f8717199') {
+  return {
+    type: 'line',
+    yMin: y, yMax: y,
+    borderColor: color,
+    borderWidth: 1.5,
+    borderDash: [6, 4],
+    label: {
+      display: true, content: label,
+      color, font: { size: 10 },
+      backgroundColor: 'transparent',
+      position: 'end', yAdjust: -8,
+    },
+  };
+}
+
+function initCharts() {
+  Chart.defaults.color = '#94a3b8';
+
+  charts.size = new Chart(document.getElementById('chartSize'), {
+    type: 'bar',
+    data: { labels: [], datasets: [{ label: 'Size (MB)', backgroundColor: '#fb923c55', borderColor: '#fb923c', borderWidth: 1, data: [] }] },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { display: false }, zoom: ZOOM_CFG },
+      scales: BASE_SCALES,
+    },
+  });
+
+  charts.load = new Chart(document.getElementById('chartLoad'), {
+    type: 'bar',
+    data: { labels: [], datasets: [{ label: 'Load (s)', backgroundColor: '#38bdf855', borderColor: '#38bdf8', borderWidth: 1, data: [] }] },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: { legend: { display: false }, zoom: ZOOM_CFG },
+      scales: BASE_SCALES,
+    },
+  });
+
+  charts.ms = new Chart(document.getElementById('chartMs'), {
+    type: 'bar',
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: {
+        legend: LEGEND_CFG,
+        zoom: ZOOM_CFG,
+        annotation: { annotations: { ref: refLine(33, '33ms') } },
+      },
+      scales: BASE_SCALES,
+    },
+  });
+
+  charts.fps = new Chart(document.getElementById('chartFps'), {
+    type: 'bar',
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: {
+        legend: LEGEND_CFG,
+        zoom: ZOOM_CFG,
+        annotation: { annotations: { ref: refLine(30, '30 fps') } },
+      },
+      scales: BASE_SCALES,
+    },
+  });
+
+  charts.video = new Chart(document.getElementById('chartVideo'), {
+    type: 'bar',
+    data: { labels: [], datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: true,
+      plugins: {
+        legend: LEGEND_CFG,
+        zoom: ZOOM_CFG,
+        annotation: { annotations: { ref: refLine(120, '2 min', '#4ade8099') } },
+      },
+      scales: {
+        x: BASE_SCALES.x,
+        y: { ...BASE_SCALES.y, title: { display: true, text: 'seconds', color: '#64748b', font: { size: 10 } } },
+      },
+    },
+  });
+
+  // Chart tab switching (Load / Speed / Quality)
+  document.querySelectorAll('[data-ctab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-ctab]').forEach(b => b.classList.toggle('active', b === btn));
+      const t = btn.dataset.ctab;
+      document.getElementById('chartPanelLoad').style.display    = t === 'load'    ? '' : 'none';
+      document.getElementById('chartPanelSpeed').style.display   = t === 'speed'   ? '' : 'none';
+      document.getElementById('chartPanelQuality').style.display = t === 'quality' ? '' : 'none';
+    });
+  });
+
+  // Quality charts init
+  const Q_COLOR = '#a78bfa';
+  function qualityBarChart(id) {
+    return new Chart(document.getElementById(id), {
+      type: 'bar',
+      data: { labels: [], datasets: [{ label: 'Score', backgroundColor: Q_COLOR + '88', borderColor: Q_COLOR, borderWidth: 1, data: [] }] },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false }, zoom: ZOOM_CFG },
+        scales: BASE_SCALES,
+      },
+    });
+  }
+  charts.absrel  = qualityBarChart('chartAbsrel');
+  charts.rmse    = qualityBarChart('chartRmse');
+  charts.delta   = qualityBarChart('chartDelta');
+  charts.delta2  = qualityBarChart('chartDelta2');
+  charts.delta3  = qualityBarChart('chartDelta3');
+}
+
+function updateCharts(selectedModels, selectedEps) {
+  const labels = selectedModels.map(shortName);
+
+  charts.size.data.labels = labels;
+  charts.size.data.datasets[0].data = selectedModels.map(m => m.size_mb ?? null);
+  charts.size.update();
+
+  charts.load.data.labels = labels;
+  charts.load.data.datasets[0].data = selectedModels.map(m => results[m.name]?.load_s?.toFixed(2) ?? null);
+  charts.load.update();
+
+  const msDS = [], fpsDS = [];
+  for (const ep of selectedEps) {
+    const base = { label: ep.label, backgroundColor: ep.color + '88', borderColor: ep.color, borderWidth: 1 };
+    msDS.push({  ...base, data: selectedModels.map(m => results[m.name]?.[ep.key]?.mean_ms?.toFixed(1) ?? null) });
+    fpsDS.push({ ...base, data: selectedModels.map(m => results[m.name]?.[ep.key]?.fps?.toFixed(1)    ?? null) });
+  }
+  charts.ms.data.labels   = labels; charts.ms.data.datasets  = msDS;  charts.ms.update();
+  charts.fps.data.labels  = labels; charts.fps.data.datasets = fpsDS; charts.fps.update();
+
+  const FRAMES = 3600; // 2 min @ 30 fps
+  const videoDS = [];
+  for (const ep of selectedEps) {
+    const base = { label: ep.label, backgroundColor: ep.color + '88', borderColor: ep.color, borderWidth: 1 };
+    videoDS.push({ ...base, data: selectedModels.map(m => {
+      const fps = results[m.name]?.[ep.key]?.fps;
+      return fps ? (FRAMES / fps).toFixed(1) : null;
+    })});
+  }
+  charts.video.data.labels   = labels;
+  charts.video.data.datasets = videoDS;
+  charts.video.update();
+}
+
+// ── Ranking ───────────────────────────────────────────────────────────────────
+function renderTabBar() {
+  const bar = document.getElementById('tabBar');
+  bar.innerHTML = RANK_TABS.map(t => `
+    <button class="tab-btn ${t.key === activeTab ? 'active' : ''}" data-tab="${t.key}">${t.label}</button>
+  `).join('');
+  bar.querySelectorAll('.tab-btn').forEach(btn =>
+    btn.addEventListener('click', () => { activeTab = btn.dataset.tab; renderTabBar(); renderRanking(); })
+  );
+}
+
+function renderRanking() {
+  const list = document.getElementById('rankList');
+  const tab = RANK_TABS.find(t => t.key === activeTab);
+
+  const entries = modelsMeta
+    .map(m => ({ m, val: tab.metric(results[m.name] ?? {}, m) }))
+    .filter(e => e.val != null);
+
+  if (!entries.length) {
+    list.innerHTML = '<div class="rank-empty">No data yet</div>';
+    return;
+  }
+
+  entries.sort((a, b) => tab.asc ? a.val - b.val : b.val - a.val);
+
+  const MS_30FPS = 1000 / 30;
+  let html = '';
+  let div30Done = false;
+  entries.forEach(({ m, val }, i) => {
+    if (tab.showFps && !div30Done && val > MS_30FPS) {
+      html += '<div class="rank-divider"><span>below 30 fps</span></div>';
+      div30Done = true;
+    }
+    const fpsStr = tab.showFps ? `<span class="rank-fps">${(1000 / val).toFixed(1)} fps</span>` : '';
+    html += `
+    <div class="rank-item rank-${i + 1}">
+      <span class="rank-num">${i + 1}</span>
+      <span class="rank-name">${shortName(m)}</span>
+      <span class="rank-val">${tab.fmt(val)}${fpsStr}</span>
+    </div>`;
+  });
+  if (tab.showFps && !div30Done) html += '<div class="rank-divider"><span>below 30 fps</span></div>';
+  list.innerHTML = html;
+}
+
+// ── Right panel tab switching ─────────────────────────────────────────────────
+document.querySelectorAll('.right-tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activeRightTab = btn.dataset.rtab;
+    document.querySelectorAll('.right-tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.getElementById('panelSpeedRanking').style.display   = activeRightTab === 'speed'   ? '' : 'none';
+    document.getElementById('panelQualityRanking').style.display = activeRightTab === 'quality' ? '' : 'none';
+    document.getElementById('panelModel').style.display          = activeRightTab === 'model'   ? '' : 'none';
+    if (activeRightTab === 'model') renderModelDetail();
+  });
+});
+
+function scrollToModel(modelName) {
+  const scroll = document.getElementById('modelImgsScroll');
+  if (!scroll || !modelName) return;
+  const card = scroll.querySelector(`[data-model="${modelName}"]`);
+  if (!card) return;
+  const top = card.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+  scroll.scrollTo({ top, behavior: 'smooth' });
+}
+
+document.getElementById('modelDetailSelect').addEventListener('change', () => {
+  renderModelDetail();
+  scrollToModel(document.getElementById('modelDetailSelect').value);
+});
+
+// ── Quality ranking ───────────────────────────────────────────────────────────
+function renderQualityTabBar() {
+  const bar = document.getElementById('qualityRankTabBar');
+  bar.innerHTML = QUALITY_RANK_TABS.map(t => `
+    <button class="tab-btn ${t.key === activeQualityTab ? 'active' : ''}" data-qtab="${t.key}">${t.label}</button>
+  `).join('');
+  bar.querySelectorAll('.tab-btn').forEach(btn =>
+    btn.addEventListener('click', () => { activeQualityTab = btn.dataset.qtab; renderQualityTabBar(); renderQualityRanking(); })
+  );
+}
+
+function renderQualityRanking() {
+  const list = document.getElementById('qualityRankList');
+  const tab = QUALITY_RANK_TABS.find(t => t.key === activeQualityTab);
+
+  const entries = modelsMeta
+    .map(m => ({ m, val: qualityResults[m.name]?.[tab.key] }))
+    .filter(e => e.val != null);
+
+  if (!entries.length) {
+    list.innerHTML = '<div class="rank-empty">No quality data yet</div>';
+    return;
+  }
+
+  entries.sort((a, b) => tab.asc ? a.val - b.val : b.val - a.val);
+
+  list.innerHTML = entries.map(({ m, val }, i) => `
+    <div class="rank-item rank-${i + 1}" data-model="${m.name}" style="cursor:pointer" title="Show depth image">
+      <span class="rank-num">${i + 1}</span>
+      <span class="rank-name">${shortName(m)}</span>
+      <span class="rank-val">${tab.fmt(val)}</span>
+    </div>`).join('');
+
+  list.querySelectorAll('.rank-item[data-model]').forEach(item => {
+    item.addEventListener('click', () => scrollToModel(item.dataset.model));
+  });
+}
+
+// ── Model detail ──────────────────────────────────────────────────────────────
+function getEpRank(epKey, modelName) {
+  const sorted = modelsMeta
+    .filter(m => results[m.name]?.[epKey] != null)
+    .sort((a, b) => results[a.name][epKey].mean_ms - results[b.name][epKey].mean_ms);
+  const idx = sorted.findIndex(m => m.name === modelName);
+  if (idx === -1) return null;
+  return { rank: idx + 1, total: sorted.length };
+}
+
+function renderModelDetail() {
+  const sel     = document.getElementById('modelDetailSelect');
+  const content = document.getElementById('modelDetailContent');
+
+  // Refresh select options
+  const withData = modelsMeta.filter(m => results[m.name]);
+  if (!withData.length) {
+    sel.innerHTML = '<option value="">— run benchmark first —</option>';
+    content.innerHTML = '<div class="rank-empty">Run benchmark first, then select a model</div>';
+    return;
+  }
+  const prev = sel.value;
+  sel.innerHTML = withData.map(m => `<option value="${m.name}">${shortName(m)}</option>`).join('');
+  if (withData.find(m => m.name === prev)) sel.value = prev;
+
+  const modelName = sel.value;
+  if (!modelName) { content.innerHTML = '<div class="rank-empty">Select a model</div>'; return; }
+
+  const model = modelsMeta.find(m => m.name === modelName);
+  const res   = results[modelName] ?? {};
+
+  // Endpoint rows sorted by fps desc
+  const epData = EP_DEFS
+    .map(ep => {
+      const d = res[ep.key];
+      if (!d) return null;
+      return { ep, mean_ms: d.mean_ms, fps: d.fps, rankInfo: getEpRank(ep.key, modelName) };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.fps - a.fps);
+
+  const sizeRank = (() => {
+    const sorted = [...modelsMeta].filter(m => m.size_mb != null).sort((a, b) => a.size_mb - b.size_mb);
+    const idx = sorted.findIndex(m => m.name === modelName);
+    return idx === -1 ? null : { rank: idx + 1, total: sorted.length };
+  })();
+  const loadRank = (() => {
+    const sorted = modelsMeta.filter(m => results[m.name]?.load_s != null).sort((a, b) => results[a.name].load_s - results[b.name].load_s);
+    const idx = sorted.findIndex(m => m.name === modelName);
+    return idx === -1 ? null : { rank: idx + 1, total: sorted.length };
+  })();
+
+  let html = '<div class="ep-stat-list">';
+  if (model.size_mb != null) {
+    const rc = sizeRank?.rank === 1 ? 'var(--yellow)' : sizeRank?.rank <= 3 ? 'var(--orange)' : 'var(--muted)';
+    const rankStr = sizeRank ? `<span class="ep-stat-rank" style="color:${rc}">#${sizeRank.rank}<span style="color:var(--muted);font-weight:400">/${sizeRank.total}</span></span>` : '';
+    html += `<div class="ep-stat-item"><span class="ep-stat-label">Size</span><span class="ep-stat-val">${model.size_mb.toFixed(1)} MB</span>${rankStr}</div>`;
+  }
+  if (res.load_s != null) {
+    const rc = loadRank?.rank === 1 ? 'var(--yellow)' : loadRank?.rank <= 3 ? 'var(--orange)' : 'var(--muted)';
+    const rankStr = loadRank ? `<span class="ep-stat-rank" style="color:${rc}">#${loadRank.rank}<span style="color:var(--muted);font-weight:400">/${loadRank.total}</span></span>` : '';
+    html += `<div class="ep-stat-item"><span class="ep-stat-label">Load</span><span class="ep-stat-val">${res.load_s.toFixed(1)}s</span>${rankStr}</div>`;
+  }
+  html += '</div>';
+
+  html += '<p class="section-title" style="margin-top:10px">Speed</p>';
+  if (epData.length) {
+    html += '<div class="ep-stat-list">';
+    let div30Done = false;
+    epData.forEach(({ ep, mean_ms, fps, rankInfo }) => {
+      if (!div30Done && fps < 30) { html += '<div class="rank-divider"><span>below 30 fps</span></div>'; div30Done = true; }
+      const rc = rankInfo.rank === 1 ? 'var(--yellow)' : rankInfo.rank <= 3 ? 'var(--orange)' : 'var(--muted)';
+      html += `
+      <div class="ep-stat-item">
+        <span class="ep-dot" style="background:${ep.color}"></span>
+        <span class="ep-stat-label">${ep.label}</span>
+        <span class="ep-stat-val">${mean_ms.toFixed(1)}ms · ${fps.toFixed(1)} fps</span>
+        <span class="ep-stat-rank" style="color:${rc}">#${rankInfo.rank}<span style="color:var(--muted);font-weight:400">/${rankInfo.total}</span></span>
+      </div>`;
+    });
+    if (!div30Done) html += '<div class="rank-divider"><span>below 30 fps</span></div>';
+    html += '</div>';
+  } else {
+    html += '<div class="rank-empty">No speed data</div>';
+  }
+
+  html += '<hr class="divider" style="margin:12px 0"><p class="section-title">Quality</p>';
+  const qr = qualityResults[modelName];
+  if (qr) {
+    const modelsWithQuality = modelsMeta.filter(m => qualityResults[m.name]);
+    const rankBy = (key, asc) => {
+      const sorted = [...modelsWithQuality].sort((a, b) => asc
+        ? qualityResults[a.name][key] - qualityResults[b.name][key]
+        : qualityResults[b.name][key] - qualityResults[a.name][key]);
+      const idx = sorted.findIndex(m => m.name === modelName);
+      return { rank: idx + 1, total: sorted.length };
+    };
+    const metrics = [
+      { label: 'AbsRel',  key: 'abs_rel', asc: true,  val: qr.abs_rel.toFixed(4) },
+      { label: 'RMSE',    key: 'rmse',    asc: true,  val: qr.rmse.toFixed(4)    },
+      { label: 'δ<1.25',  key: 'delta_1', asc: false, val: qr.delta_1.toFixed(4) },
+      { label: 'δ<1.56',  key: 'delta_2', asc: false, val: qr.delta_2.toFixed(4) },
+      { label: 'δ<1.95',  key: 'delta_3', asc: false, val: qr.delta_3.toFixed(4) },
+    ];
+    html += '<div class="ep-stat-list">';
+    metrics.forEach(({ label, key, asc, val }) => {
+      const { rank, total } = rankBy(key, asc);
+      const rc = rank === 1 ? 'var(--yellow)' : rank <= 3 ? 'var(--orange)' : 'var(--muted)';
+      html += `
+      <div class="ep-stat-item">
+        <span class="ep-stat-label">${label}</span>
+        <span class="ep-stat-val">${val}</span>
+        <span class="ep-stat-rank" style="color:${rc}">#${rank}<span style="color:var(--muted);font-weight:400">/${total}</span></span>
+      </div>`;
+    });
+    html += '</div>';
+  } else {
+    html += '<div class="rank-empty">No quality data</div>';
+  }
+
+  content.innerHTML = html;
+}
+
+async function loadDepthPreview(model) {
+  const btn  = document.getElementById('getImgBtn');
+  const wrap = document.getElementById('depthImgWrap');
+  btn.disabled = true; btn.textContent = 'Loading…'; wrap.innerHTML = '';
+  try {
+    await fetch('/model/load', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ onnx_path: model.name, model_id: model.model_id }),
+    });
+    const fd = new FormData();
+    fd.append('file', dummyBlob, 'preview.jpg');
+    const res  = await fetch('/depth/raw', { method: 'POST', body: fd });
+    const data = await res.json();
+    await fetch('/model/unload', { method: 'POST' });
+    if (data.visualization_path) {
+      wrap.innerHTML = `<img class="depth-preview-img" src="/output-image?path=${encodeURIComponent(data.visualization_path)}" alt="depth preview">`;
+    } else {
+      wrap.innerHTML = '<div class="rank-empty">No image path returned</div>';
+    }
+  } catch (e) {
+    wrap.innerHTML = `<div class="rank-empty">Error: ${e.message}</div>`;
+  }
+  btn.disabled = false; btn.textContent = 'Refresh image';
+}
+
+// ── Benchmark runner ──────────────────────────────────────────────────────────
+const runBtn = document.getElementById('runBtn');
+
+function setBtnRunning(isRunning) {
+  runBtn.textContent = isRunning ? 'Cancel' : 'Run';
+  runBtn.classList.toggle('cancel', isRunning);
+}
+
+runBtn.addEventListener('click', async () => {
+  if (running) { cancelRequested = true; return; }
+  running = true;
+  cancelRequested = false;
+  setBtnRunning(true);
+  document.getElementById('logBox').textContent = '';
+  results = {};
+
+  const runs   = Math.max(1, parseInt(document.getElementById('runs').value)  || 10);
+  const warmup = Math.max(0, parseInt(document.getElementById('warmup').value) || 2);
+
+  const selectedModels = modelsMeta.filter(m => document.querySelector(`input[data-model="${m.name}"]`)?.checked);
+  const selectedEps    = EP_DEFS.filter(ep => document.querySelector(`input[data-ep="${ep.key}"]`)?.checked);
+
+  if (!selectedModels.length || !selectedEps.length) {
+    log('Select at least one model and one endpoint.');
+    running = false; setBtnRunning(false); return;
+  }
+
+  document.getElementById('progressWrap').classList.add('visible');
+
+  const nyuDir      = document.getElementById('nyuDir').value.trim();
+  const qualityLimit = parseInt(document.getElementById('qualityLimit').value) || 10;
+  const runQuality  = !!nyuDir;
+
+  // Steps per model: 1 (load) + 2×numEps (warmup + runs each) + 1 (quality eval if enabled)
+  let step = 0;
+  const totalSteps = selectedModels.length * (1 + 2 * selectedEps.length + (runQuality ? 1 : 0));
+
+  for (let mi = 0; mi < selectedModels.length; mi++) {
+    if (cancelRequested) break;
+    const model = selectedModels[mi];
+    setProgress(step / totalSteps, `${shortName(model)} — loading…`);
+    log(`\n── ${shortName(model)}`);
+
+    const t0 = performance.now();
+    try {
+      const res = await fetch('/model/load', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ onnx_path: model.name, model_id: model.model_id }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      log(`  ERROR loading: ${e.message}`); step += 1 + (runQuality ? 1 : 0) + 2 * selectedEps.length; continue;
+    }
+    step++;
+    const load_s = (performance.now() - t0) / 1000;
+    results[model.name] = { load_s };
+    log(`  load:   ${load_s.toFixed(1)}s`);
+    updateCharts(selectedModels, selectedEps);
+    renderRanking();
+    if (activeRightTab === 'model') renderModelDetail();
+
+    // Quality eval first — model is hot, image appears early
+    if (runQuality && !cancelRequested) {
+      setProgress(step / totalSteps, `${shortName(model)} — quality eval…`);
+      try {
+        const res = await fetch('/depth/evaluate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nyu_dir: nyuDir, onnx_path: model.name, model_id: model.model_id, limit: qualityLimit, sample_idx: nyuSampleIdx }),
+        });
+        if (!res.ok) { const e = await res.json(); throw new Error(e.detail ?? `HTTP ${res.status}`); }
+        const data = await res.json();
+        qualityResults[model.name] = { ...data, _ts: Date.now() };
+        log(`  quality  AbsRel ${data.abs_rel}  RMSE ${data.rmse}  δ<1.25 ${data.delta_1}  (${data.n_images} imgs)`);
+        updateQualityCharts(selectedModels);
+        renderQualityRanking();
+        if (activeRightTab === 'model') renderModelDetail();
+      } catch (e) {
+        log(`  quality  ERROR: ${e.message}`);
+      }
+      step++;
+    }
+
+    for (const ep of selectedEps) {
+      if (cancelRequested) break;
+      setProgress(step / totalSteps, `${shortName(model)} — ${ep.label} warmup…`);
+      for (let i = 0; i < warmup; i++) { try { await callEndpoint(ep); } catch (_) {} }
+      step++;
+
+      if (cancelRequested) break;
+      setProgress(step / totalSteps, `${shortName(model)} — ${ep.label}…`);
+      const times = [];
+      for (let i = 0; i < runs; i++) {
+        if (cancelRequested) break;
+        const t = performance.now();
+        try { await callEndpoint(ep); times.push(performance.now() - t); }
+        catch (e) { log(`  ${ep.label} ERROR: ${e.message}`); break; }
+      }
+      step++;
+      if (times.length) {
+        const mean_ms = times.reduce((a, b) => a + b) / times.length / ep.batchSize;
+        const fps = 1000 / mean_ms;
+        results[model.name][ep.key] = { mean_ms, fps };
+        log(`  ${ep.label.padEnd(10)} ${mean_ms.toFixed(1).padStart(7)}ms/img  ${fps.toFixed(1).padStart(6)} fps`);
+        updateCharts(selectedModels, selectedEps);
+        renderRanking();
+        if (activeRightTab === 'model') renderModelDetail();
+      }
+    }
+
+    try { await fetch('/model/unload', { method: 'POST' }); } catch (_) {}
+  }
+
+  if (cancelRequested) {
+    setProgress(0, '');
+    document.getElementById('progressWrap').classList.remove('visible');
+    log('\n⚠ Cancelled');
+  } else {
+    setProgress(1, 'Done');
+    log('\n✓ Benchmark complete');
+  }
+  running = false;
+  setBtnRunning(false);
+  if (activeRightTab === 'model')   renderModelDetail();
+  if (activeRightTab === 'quality') renderQualityRanking();
+});
+
+async function callEndpoint(ep) {
+  const fd = new FormData();
+  let url, res;
+  if (!ep.isBatch) {
+    fd.append('file', dummyBlob, 'frame.jpg');
+    res = await fetch('/depth/raw?save_visualization=false', { method: 'POST', body: fd });
+  } else {
+    for (let i = 0; i < ep.batchSize; i++) fd.append('files', dummyBlob, `frame_${i}.jpg`);
+    res = await fetch(`/depth/batch/raw?save_visualization=false&batch_size=${ep.batchSize}`, { method: 'POST', body: fd });
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+function updateQualityCharts(selectedModels) {
+  const withData = selectedModels.filter(m => qualityResults[m.name]);
+  const labels = withData.map(shortName);
+  const get = key => withData.map(m => qualityResults[m.name][key]?.toFixed(4) ?? null);
+  charts.absrel.data.labels  = labels; charts.absrel.data.datasets[0].data  = get('abs_rel'); charts.absrel.update();
+  charts.rmse.data.labels    = labels; charts.rmse.data.datasets[0].data    = get('rmse');    charts.rmse.update();
+  charts.delta.data.labels   = labels; charts.delta.data.datasets[0].data   = get('delta_1'); charts.delta.update();
+  charts.delta2.data.labels  = labels; charts.delta2.data.datasets[0].data  = get('delta_2'); charts.delta2.update();
+  charts.delta3.data.labels  = labels; charts.delta3.data.datasets[0].data  = get('delta_3'); charts.delta3.update();
+  updateQualityImages(selectedModels);
+}
+
+function updateQualityImages(selectedModels) {
+  const scroll = document.getElementById('modelImgsScroll');
+  const withData = selectedModels.filter(m => qualityResults[m.name]);
+  if (!withData.length) {
+    scroll.innerHTML = '<div class="rank-empty" style="padding:12px 0;font-size:11px">Run benchmark to see model depth outputs</div>';
+    return;
+  }
+  scroll.innerHTML = withData.map(m => {
+    const r = qualityResults[m.name];
+    const depthUrl = r.sample_depth_path
+      ? `/output-image?path=${encodeURIComponent(r.sample_depth_path)}&t=${r._ts || 0}`
+      : null;
+    return `
+    <div class="quality-model-img" data-model="${m.name}">
+      <p class="quality-model-name">${shortName(m)}</p>
+      ${depthUrl
+        ? `<img class="quality-img" src="${depthUrl}" alt="${shortName(m)} depth">`
+        : '<div class="rank-empty" style="font-size:11px">No depth image</div>'}
+    </div>`;
+  }).join('');
+}
+
+
+function setProgress(ratio, label) {
+  document.getElementById('progressFill').style.width = `${Math.round(ratio * 100)}%`;
+  document.getElementById('progressLabel').textContent = label;
+}
+
+function log(msg) {
+  const box = document.getElementById('logBox');
+  box.textContent += msg + '\n';
+  box.scrollTop = box.scrollHeight;
+}
+</script>
+</body>
+</html>

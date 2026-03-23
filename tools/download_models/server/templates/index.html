@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pt → onnx</title>
+<style>
+:root {
+  --bg:       #141417;
+  --surf:     #1e1e24;
+  --surf2:    #26262e;
+  --border:   #35353f;
+  --accent:   #7c6af7;
+  --accent2:  #5ddcb5;
+  --danger:   #f26464;
+  --warn:     #f2c464;
+  --text:     #e2e2ec;
+  --dim:      #888898;
+  --radius:   10px;
+  --mono:     "JetBrains Mono", "Fira Code", "Cascadia Code", monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif;
+       font-size: 14px; display: flex; flex-direction: column; }
+
+/* ── Header ── */
+header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surf);
+}
+header .logo { font-size: 18px; font-weight: 700; letter-spacing: -.3px; color: var(--text); }
+header .logo span { color: var(--accent); }
+header .sub  { color: var(--dim); font-size: 12px; }
+header .spacer { flex: 1; }
+header .badge {
+  padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* ── Main ── */
+main { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; max-width: 860px; width: 100%; margin: 0 auto; }
+
+.panel {
+  background: var(--surf); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+}
+.panel-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 20px; border-bottom: 1px solid var(--border);
+}
+.panel-title  { font-size: 15px; font-weight: 700; }
+.panel-sub    { font-size: 12px; color: var(--dim); margin-top: 2px; }
+.panel-body   { padding: 20px; }
+
+/* ── Form ── */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.form-group { display: flex; flex-direction: column; gap: 6px; }
+.form-group.full-width { grid-column: 1 / -1; }
+label { font-size: 12px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .4px; }
+label .req { color: var(--danger); margin-left: 2px; }
+input[type=text], input[type=number], select {
+  background: var(--surf2); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); padding: 8px 10px; font-size: 13px; outline: none;
+  transition: border-color .15s;
+}
+input[type=text]:focus, input[type=number]:focus, select:focus {
+  border-color: var(--accent);
+}
+select option { background: var(--surf2); }
+.toggle-wrap { display: flex; align-items: center; gap: 8px; }
+.toggle { position: relative; width: 36px; height: 20px; flex-shrink: 0; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle-slider {
+  position: absolute; inset: 0; background: var(--surf2); border: 1px solid var(--border);
+  border-radius: 10px; cursor: pointer; transition: background .2s;
+}
+.toggle-slider::before {
+  content: ""; position: absolute; width: 14px; height: 14px;
+  left: 2px; top: 2px; background: var(--dim);
+  border-radius: 50%; transition: transform .2s, background .2s;
+}
+.toggle input:checked + .toggle-slider { background: color-mix(in srgb, var(--accent) 25%, transparent); border-color: var(--accent); }
+.toggle input:checked + .toggle-slider::before { transform: translateX(16px); background: var(--accent); }
+.field-hint { font-size: 11px; color: var(--dim); }
+
+.btn {
+  padding: 9px 20px; border-radius: 7px; border: none; cursor: pointer;
+  font-size: 13px; font-weight: 600; transition: opacity .15s, transform .1s;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.btn:active { transform: scale(.97); }
+.btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover:not(:disabled) { opacity: .88; }
+.btn-success { background: var(--accent2); color: #141417; }
+.btn-success:hover:not(:disabled) { opacity: .88; }
+.btn-sm { padding: 6px 14px; font-size: 12px; }
+
+/* ── Log terminal ── */
+.log-wrap {
+  background: #0d0d11; border: 1px solid var(--border); border-radius: 8px;
+  min-height: 220px; max-height: 420px; overflow-y: auto;
+  padding: 14px 16px;
+  font-family: var(--mono); font-size: 12px; line-height: 1.7;
+}
+.log-wrap .l  { color: var(--text); }
+.log-wrap .ok { color: var(--accent2); }
+.log-wrap .er { color: var(--danger); }
+.log-wrap .wn { color: var(--warn); }
+.log-wrap .di { color: var(--dim); }
+.log-empty { color: var(--dim); font-style: italic; }
+
+/* ── Status badge ── */
+.status-badge {
+  padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .4px;
+}
+.status-badge.pending { background: color-mix(in srgb,var(--dim) 15%,transparent); color:var(--dim); }
+.status-badge.running { background: color-mix(in srgb,var(--warn) 15%,transparent); color:var(--warn); }
+.status-badge.done    { background: color-mix(in srgb,var(--accent2) 15%,transparent); color:var(--accent2); }
+.status-badge.failed  { background: color-mix(in srgb,var(--danger) 15%,transparent); color:var(--danger); }
+
+.downloads { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+/* ── History ── */
+.hist-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 16px; cursor: pointer;
+  transition: background .15s; border-bottom: 1px solid var(--border);
+}
+.hist-item:last-child { border-bottom: none; }
+.hist-item:hover { background: var(--surf2); }
+.hist-id   { font-size: 11px; font-family: var(--mono); color: var(--dim); }
+.hist-name { font-size: 12px; flex: 1; }
+.hist-dot  { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.hist-dot.done    { background: var(--accent2); }
+.hist-dot.failed  { background: var(--danger); }
+.hist-dot.running { background: var(--warn); animation: pulse 1s infinite; }
+.hist-dot.pending { background: var(--dim); }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ── Spinner ── */
+.spinner {
+  width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.3);
+  border-top-color: #fff; border-radius: 50%;
+  animation: spin .6s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">pt <span>→</span> onnx</div>
+    <div class="sub">DPT model exporter</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="badge" id="models-count">loading…</div>
+</header>
+
+<main id="main-area">
+  <!-- DPT form rendered here by JS -->
+</main>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let activeConverter = null;
+let activeJob = null;
+let jobSource = null;
+
+const DPT_PRESETS = [
+  { label: 'dpt-large',              model_id: 'Intel/dpt-large',              output_name: 'dpt_large.onnx' },
+  { label: 'dpt-hybrid',             model_id: 'Intel/dpt-hybrid-midas',       output_name: 'dpt_hybrid.onnx' },
+  { label: 'dpt-beit-large-512',     model_id: 'Intel/dpt-beit-large-512',     output_name: 'dpt_beit_large_512.onnx' },
+  { label: 'dpt-beit-large-384',     model_id: 'Intel/dpt-beit-large-384',     output_name: 'dpt_beit_large_384.onnx' },
+  { label: 'dpt-beit-base-384',      model_id: 'Intel/dpt-beit-base-384',      output_name: 'dpt_beit_base_384.onnx' },
+  { label: 'dpt-swinv2-base-384',    model_id: 'Intel/dpt-swinv2-base-384',    output_name: 'dpt_swinv2_base_384.onnx' },
+  { label: 'dpt-swinv2-tiny-256',    model_id: 'Intel/dpt-swinv2-tiny-256',    output_name: 'dpt_swinv2_tiny_256.onnx' },
+  { label: 'dpt-swinv2-large-384',   model_id: 'Intel/dpt-swinv2-large-384',   output_name: 'dpt_swinv2_large_384.onnx' },
+];
+
+// ── Init ───────────────────────────────────────────────────────────────────
+async function init() {
+  const converters = await apiFetch('/api/converters');
+  activeConverter = converters.find(c => c.id === 'dpt_hf') ?? converters[0];
+  if (!activeConverter) return;
+
+  refreshModelsCount();
+  const files = await apiFetch('/api/files?ext=.pt,.pth').catch(() => []);
+  renderConverter(activeConverter, files);
+  refreshHistory();
+  setInterval(refreshHistory, 3000);
+}
+
+// ── API helpers ────────────────────────────────────────────────────────────
+async function apiFetch(url, opts = {}) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function refreshModelsCount() {
+  try {
+    const files = await apiFetch('/api/files?ext=.pt,.pth');
+    document.getElementById('models-count').textContent = `${files.length} model files`;
+  } catch {}
+}
+
+async function refreshHistory() {
+  try {
+    const jobs = await apiFetch('/api/jobs');
+    renderHistory(jobs.slice(0, 8));
+  } catch {}
+}
+
+// ── Preset ────────────────────────────────────────────────────────────────
+function dptPresetHtml() {
+  const opts = DPT_PRESETS.map(p => `<option value="${p.label}">${p.label}</option>`).join('');
+  return `
+    <div class="form-group full-width" style="margin-bottom:4px">
+      <label>Preset</label>
+      <div style="display:flex;gap:8px">
+        <select id="dpt-preset" style="flex:1">
+          <option value="">— select preset —</option>
+          ${opts}
+        </select>
+        <button type="button" class="btn btn-sm" style="background:var(--surf2);border:1px solid var(--border);color:var(--text)"
+                onclick="applyDptPreset()">Apply</button>
+      </div>
+    </div>`;
+}
+
+function applyDptPreset() {
+  const val = document.getElementById('dpt-preset')?.value;
+  if (!val) return;
+  const p = DPT_PRESETS.find(p => p.label === val);
+  if (!p) return;
+  const midEl = document.getElementById('p-model_id');
+  const outEl = document.getElementById('p-output_name');
+  if (midEl) midEl.value = p.model_id;
+  if (outEl) outEl.value = p.output_name;
+}
+
+// ── Renderer ───────────────────────────────────────────────────────────────
+function renderConverter(conv, files) {
+  const main = document.getElementById('main-area');
+  main.innerHTML = `
+    <div class="panel">
+      <div class="panel-header">
+        <div style="font-size:22px">📐</div>
+        <div>
+          <div class="panel-title">${conv.name}</div>
+          <div class="panel-sub">${conv.description}</div>
+        </div>
+      </div>
+      <div class="panel-body">
+        <form id="conv-form" onsubmit="runExport(event)">
+          <div class="form-grid">
+            ${dptPresetHtml()}
+            ${conv.params.map(p => renderParam(p, files)).join('')}
+          </div>
+          <div style="margin-top:20px">
+            <button class="btn btn-primary" id="run-btn" type="submit">
+              <span>Export</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="panel" id="log-panel" style="display:none">
+      <div class="panel-header">
+        <div class="panel-title">Log</div>
+        <div class="spacer" style="flex:1"></div>
+        <div class="status-badge" id="status-badge">pending</div>
+      </div>
+      <div class="panel-body">
+        <div class="log-wrap" id="log-wrap">
+          <span class="log-empty">Waiting for output…</span>
+        </div>
+        <div class="downloads" id="downloads"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="history-panel" style="display:none">
+      <div class="panel-header">
+        <div class="panel-title">Recent Jobs</div>
+      </div>
+      <div id="history-list"></div>
+    </div>
+  `;
+}
+
+// ── Param rendering ────────────────────────────────────────────────────────
+function renderParam(p, files) {
+  const req = p.required ? '<span class="req">*</span>' : '';
+  const hint = p.description ? `<div class="field-hint">${p.description}</div>` : '';
+  let input;
+
+  if (p.type === 'file') {
+    const opts = files.map(f => `<option value="${f}">${f}</option>`).join('');
+    input = `
+      <select name="${p.name}" id="p-${p.name}">
+        <option value="">— none —</option>
+        ${opts}
+      </select>`;
+  } else if (p.type === 'select') {
+    const opts = p.options.map(o => `<option value="${o}" ${o===p.default?'selected':''}>${o}</option>`).join('');
+    input = `<select name="${p.name}" id="p-${p.name}">${opts}</select>`;
+  } else if (p.type === 'bool') {
+    input = `
+      <div class="toggle-wrap">
+        <label class="toggle">
+          <input type="checkbox" name="${p.name}" id="p-${p.name}" ${p.default?'checked':''}>
+          <span class="toggle-slider"></span>
+        </label>
+        <span style="font-size:12px;color:var(--dim)">${p.default ? 'Enabled' : 'Disabled'}</span>
+      </div>`;
+  } else if (p.type === 'int') {
+    input = `<input type="number" step="1" name="${p.name}" id="p-${p.name}" value="${p.default}">`;
+  } else if (p.type === 'float') {
+    input = `<input type="number" step="any" name="${p.name}" id="p-${p.name}" value="${p.default}">`;
+  } else {
+    input = `<input type="text" name="${p.name}" id="p-${p.name}" value="${p.default ?? ''}" placeholder="${p.default ?? ''}">`;
+  }
+
+  return `
+    <div class="form-group">
+      <label for="p-${p.name}">${p.label}${req}</label>
+      ${input}
+      ${hint}
+    </div>`;
+}
+
+// ── Run export ────────────────────────────────────────────────────────────
+async function runExport(evt) {
+  evt.preventDefault();
+  if (!activeConverter) return;
+
+  const runBtn = document.getElementById('run-btn');
+
+  const params = {};
+  activeConverter.params.forEach(p => {
+    const el = document.getElementById(`p-${p.name}`);
+    if (!el) return;
+    if (p.type === 'bool') {
+      params[p.name] = el.checked;
+    } else if (p.type === 'int') {
+      params[p.name] = parseInt(el.value, 10);
+    } else if (p.type === 'float') {
+      params[p.name] = parseFloat(el.value);
+    } else {
+      params[p.name] = el.value;
+    }
+  });
+
+  runBtn.disabled = true;
+  runBtn.innerHTML = '<div class="spinner"></div> Exporting…';
+
+  try {
+    const { job_id } = await apiFetch('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ converter_id: activeConverter.id, params }),
+    });
+
+    showLogPanel();
+    streamJob(job_id);
+    activeJob = job_id;
+  } catch (err) {
+    runBtn.disabled = false;
+    runBtn.innerHTML = '<span>Export</span>';
+    alert('Failed to start job: ' + err.message);
+  }
+}
+
+// ── Log panel ─────────────────────────────────────────────────────────────
+function showLogPanel() {
+  document.getElementById('log-panel').style.display = '';
+  document.getElementById('log-wrap').innerHTML = '';
+}
+
+function appendLog(line) {
+  const el = document.getElementById('log-wrap');
+  if (!el) return;
+  const cls = lineClass(line);
+  const div = document.createElement('div');
+  div.className = `l ${cls}`;
+  div.textContent = line;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+
+function lineClass(line) {
+  const u = line.toUpperCase();
+  if (u.includes('ERROR') || u.includes('FAIL')) return 'er';
+  if (u.includes('WARNING')) return 'wn';
+  if (u.startsWith('OK') || u.includes('VERIFIED') || u.includes('PASS') || u.includes('SIMPLIF')) return 'ok';
+  if (u.includes('PATCHED') || u.startsWith('--')) return 'di';
+  return 'l';
+}
+
+function setStatus(status) {
+  const el = document.getElementById('status-badge');
+  if (!el) return;
+  el.textContent = status;
+  el.className = `status-badge ${status}`;
+}
+
+function streamJob(jobId) {
+  if (jobSource) jobSource.close();
+
+  jobSource = new EventSource(`/api/jobs/${jobId}/stream`);
+
+  jobSource.onmessage = e => {
+    appendLog(e.data);
+  };
+
+  jobSource.addEventListener('done', async e => {
+    jobSource.close();
+    jobSource = null;
+
+    const status = e.data;
+    setStatus(status);
+
+    const runBtn = document.getElementById('run-btn');
+    if (runBtn) { runBtn.disabled = false; runBtn.innerHTML = '<span>Export</span>'; }
+
+    if (status === 'done') {
+      const job = await apiFetch(`/api/jobs/${jobId}`).catch(() => null);
+      if (job) renderDownloads(jobId, job.output_files);
+    }
+
+    refreshHistory();
+  });
+}
+
+function renderDownloads(jobId, files) {
+  const el = document.getElementById('downloads');
+  if (!el || !files.length) return;
+  el.innerHTML = files.map(f => `
+    <a class="btn btn-success btn-sm" href="/api/jobs/${jobId}/download/${f}" download="${f}">
+      ⬇ ${f}
+    </a>
+  `).join('');
+}
+
+// ── History ────────────────────────────────────────────────────────────────
+function renderHistory(jobs) {
+  const panel = document.getElementById('history-panel');
+  const el    = document.getElementById('history-list');
+  if (!panel || !el) return;
+
+  if (!jobs.length) {
+    panel.style.display = 'none';
+    return;
+  }
+
+  panel.style.display = '';
+  el.innerHTML = jobs.map(j => `
+    <div class="hist-item" onclick="loadJob('${j.id}')">
+      <div class="hist-dot ${j.status}"></div>
+      <div class="hist-name">${activeConverter?.name ?? j.converter_id}</div>
+      <div class="hist-id">#${j.id}</div>
+      <div class="status-badge ${j.status}" style="font-size:10px;padding:2px 8px">${j.status}</div>
+    </div>
+  `).join('');
+}
+
+// ── Load existing job ──────────────────────────────────────────────────────
+async function loadJob(jobId) {
+  const job = await apiFetch(`/api/jobs/${jobId}`).catch(() => null);
+  if (!job) return;
+
+  showLogPanel();
+  job.logs.forEach(l => appendLog(l));
+  setStatus(job.status);
+
+  if (job.status === 'running') {
+    streamJob(jobId);
+  } else if (job.status === 'done') {
+    renderDownloads(jobId, job.output_files);
+  }
+}
+
+init();
+</script>
+</body>
+</html>
